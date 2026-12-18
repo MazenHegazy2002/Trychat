@@ -5,6 +5,8 @@ const os = require('os');
 const path = require('path');
 
 const ORIGIN = 'app://trychat';
+/** Name of the sandboxed code runner's iframe (SANDBOXED_RUNNER_FRAME_NAME in src/components/CodeRunnerHost.web.tsx). */
+const SANDBOXED_RUNNER_FRAME_NAME = 'trychat-runner-sandboxed';
 const WEB_DIR = path.join(__dirname, 'web');
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
@@ -63,6 +65,14 @@ function createWindow() {
     if (isAppUrl(url)) return;
     e.preventDefault();
     if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+  });
+  // The sandboxed code runner (src/components/CodeRunnerHost.web.tsx) may not leave its page: a navigation could
+  // carry data out in its URL. Its CSP already blocks every other way out.
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame || !e.frame) return;
+    let inRunner = false;
+    for (let f = e.frame; f; f = f.parent) if (f.name === SANDBOXED_RUNNER_FRAME_NAME) inRunner = true;
+    if (inRunner && !/^about:/.test(e.url)) e.preventDefault();
   });
 
   win.loadURL(ORIGIN + '/');

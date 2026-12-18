@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { uid } from '../lib/id';
-import { registerExecutor, RUNNER_HTML } from '../lib/runner';
+import { runnerHtml } from '../lib/runner';
 import type { RunResult } from '../lib/runner';
+import { useRunnerRegistry } from './runnerRegistry';
+import type { FrameExec, RunnerMode } from './runnerRegistry';
 
 type Pending = { resolve: (r: RunResult) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /**
- * Web / desktop version of CodeRunnerHost: the same runner page in a hidden sandboxed iframe
+ * Web / desktop version of CodeRunnerHost: the same runner pages in hidden sandboxed iframes
  * (scripts only, no access to the app's storage). The page talks through the same message bridge as
  * the phone WebView: window.ReactNativeWebView.postMessage becomes a postMessage to this window.
  */
@@ -15,9 +17,25 @@ const BRIDGE = `<script>
 window.ReactNativeWebView = { postMessage: (data) => parent.postMessage({ __trychatRunner: true, data }, '*') };
 addEventListener('message', (e) => { if (e.source === parent && e.data && e.data.__trychatRun) window.__run(e.data.__trychatRun); });
 </script>`;
-const HTML = RUNNER_HTML.replace('<head>', '<head>' + BRIDGE);
+const pageFor = (mode: RunnerMode) => runnerHtml(mode === 'network').replace('<head>', '<head>' + BRIDGE);
+
+/**
+ * The desktop app refuses navigations of the frame with this name (desktop/main.js), since a navigation could
+ * carry data out in its URL. Keep the two in step.
+ */
+export const SANDBOXED_RUNNER_FRAME_NAME = 'trychat-runner-sandboxed';
 
 export function CodeRunnerHost() {
+  const { register, networkMounted } = useRunnerRegistry();
+  return (
+    <>
+      <RunnerFrame mode="sandboxed" register={register} />
+      {networkMounted ? <RunnerFrame mode="network" register={register} /> : null}
+    </>
+  );
+}
+
+function RunnerFrame({ mode, register }: { mode: RunnerMode; register: (mode: RunnerMode, exec: FrameExec | null) => void }) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const pending = useRef(new Map<string, Pending>());
   const ready = useRef<Promise<void>>(Promise.resolve());
@@ -43,7 +61,7 @@ export function CodeRunnerHost() {
       else p.reject(new Error((msg.output ? msg.output + '\n' : '') + msg.error));
     };
     window.addEventListener('message', onMessage);
-    registerExecutor(async (language, code, timeoutMs) => {
+    register(mode, async (language, code, timeoutMs) => {
       await ready.current;
       const id = uid();
       return new Promise<RunResult>((resolve, reject) => {
@@ -58,16 +76,17 @@ export function CodeRunnerHost() {
     });
     return () => {
       window.removeEventListener('message', onMessage);
-      registerExecutor(null);
+      register(mode, null);
     };
-  }, [instance]);
+  }, [instance, mode, register]);
 
   return (
     <iframe
       key={instance}
       ref={frame}
-      srcDoc={HTML}
+      srcDoc={pageFor(mode)}
       sandbox="allow-scripts"
+      name={mode === 'sandboxed' ? SANDBOXED_RUNNER_FRAME_NAME : 'trychat-runner-network'}
       title="Code runner"
       aria-hidden
       tabIndex={-1}
