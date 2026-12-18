@@ -41,11 +41,42 @@ jobs:
         env:
           EXPO_NO_TELEMETRY: 1
 
+      # Release builds are signed with your own upload key (plugins/withReleaseSigning.js). Add these repository
+      # secrets (Settings → Secrets and variables → Actions):
+      #   ANDROID_KEYSTORE_BASE64   the keystore file, base64-encoded (base64 -w0 upload.jks)
+      #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      # Make a keystore once with:
+      #   keytool -genkeypair -v -keystore upload.jks -alias trychat -keyalg RSA -keysize 4096 -validity 10000
+      # and keep a backup: losing it means users must uninstall to get updates.
+      # Without the secrets the APK is signed with the public debug key and is NOT published to the releases.
+      - name: Set up the release signing key
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: building with the public debug key, so this APK is only uploaded as a run artifact, not published."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "TRYCHAT_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
       - name: Build release APK
         working-directory: android
         # arm64 covers virtually all current Android phones and keeps the build fast.
-        # The release build is signed with the debug key, which is fine for installing it yourself.
+        env:
+          TRYCHAT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TRYCHAT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TRYCHAT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Remove the signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Name the APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "TryChat-${{ github.run_number }}.apk"
@@ -58,6 +89,7 @@ jobs:
       - name: Publish as a pre-release
         # Needs Settings → Actions → General → Workflow permissions → "Read and write".
         # If that's off, the APK is still available from the run's artifacts.
+        if: steps.signing.outputs.signed == 'true'
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
@@ -73,6 +105,7 @@ jobs:
 
       # Also publish to the public "latest" release, so anyone can download it without a GitHub login.
       - name: Publish to the latest release
+        if: steps.signing.outputs.signed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
