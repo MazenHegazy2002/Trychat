@@ -66,6 +66,7 @@
         }
       ],
       "./plugins/withBackgroundService",
+      "./plugins/withReleaseSigning",
       "expo-font",
       [
         "expo-splash-screen",

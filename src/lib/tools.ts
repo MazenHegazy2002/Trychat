@@ -222,7 +222,11 @@ export function getTools(ctx: ToolContext): Record<string, ToolDef> {
       run: async (_c, a) => {
         const lang = normalizeLanguage(a.language ?? '');
         if (!lang) throw new Error('language must be "python" or "javascript"');
-        const { output, files } = await runCodeWithFiles(lang, String(a.code ?? ''));
+        const code = String(a.code ?? '');
+        // Code that looks like it uses the network only gets here once the user approved it (needsApproval), so
+        // it runs where the network is reachable. Everything else runs in the sandboxed runner, which blocks the
+        // network whatever the codeUsesNetwork() heuristic missed.
+        const { output, files } = await runCodeWithFiles(lang, code, { network: codeUsesNetwork(lang, code) });
         if (!files.length) return output;
         const saved = saveRunnerFiles(files);
         return withFiles(`${output}\n\n[Sent to the user: ${saved.map((f) => f.name).join(', ')}]`.trim(), saved);

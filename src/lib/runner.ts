@@ -18,7 +18,8 @@ export interface RunResult {
   files: RunnerFile[];
 }
 
-type Executor = (language: RunLanguage, code: string, timeoutMs: number) => Promise<RunResult>;
+/** `network`: run in the runner that may reach the internet (only for code the user approved). */
+type Executor = (language: RunLanguage, code: string, timeoutMs: number, network: boolean) => Promise<RunResult>;
 
 let executor: Executor | null = null;
 
@@ -35,16 +36,20 @@ export function normalizeLanguage(lang: string): RunLanguage | null {
   return null;
 }
 
-/** Runs code and returns what it printed plus any files it saved with saveFile(). */
-export async function runCodeWithFiles(language: RunLanguage, code: string): Promise<RunResult> {
+/**
+ * Runs code and returns what it printed plus any files it saved with saveFile().
+ * By default the code runs in the sandboxed runner, which can't reach the network (only the Pyodide CDN).
+ * Pass `network: true` only for code the user approved.
+ */
+export async function runCodeWithFiles(language: RunLanguage, code: string, opts: { network?: boolean } = {}): Promise<RunResult> {
   if (!executor) throw new Error('Code execution is only available in the iOS/Android app.');
   // Python's first run downloads Pyodide (~10 MB), so give it longer.
-  const r = await executor(language, code, language === 'python' ? 120_000 : 30_000);
+  const r = await executor(language, code, language === 'python' ? 120_000 : 30_000, !!opts.network);
   return { output: r.output, files: Array.isArray(r.files) ? r.files : [] };
 }
 
-export async function runCode(language: RunLanguage, code: string): Promise<string> {
-  return (await runCodeWithFiles(language, code)).output;
+export async function runCode(language: RunLanguage, code: string, opts: { network?: boolean } = {}): Promise<string> {
+  return (await runCodeWithFiles(language, code, opts)).output;
 }
 
 /** Per-run limit for saveFile (matches MAX_FILE_BYTES in fileKinds). */
@@ -97,8 +102,51 @@ const PY_HELPERS = [
   "    plt.close('all')",
 ].join('\n');
 
-/** The page loaded into the hidden runner WebView. */
-export const RUNNER_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+/** Where Pyodide and its packages are downloaded from: the only place the sandboxed runner can reach. */
+const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+
+/**
+ * The sandboxed runner's policy: no network except the Pyodide download, no frames, no forms. Together with
+ * blocked navigation (the hosts refuse it) and WebRTC removed below, code that wasn't approved can't send
+ * data anywhere, whatever the codeUsesNetwork() heuristic missed.
+ */
+const SANDBOX_CSP = [
+  "default-src 'none'",
+  `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${PYODIDE_BASE}`,
+  `connect-src ${PYODIDE_BASE}`,
+  'img-src data: blob:',
+  "style-src 'unsafe-inline'",
+  'font-src data:',
+  'worker-src blob:',
+  "frame-src 'none'",
+  "child-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ');
+
+/** Runs before anything else in the sandboxed runner: WebRTC isn't covered by CSP, so it is taken away. */
+const SANDBOX_PRELUDE = `<script>
+for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription']) {
+  try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch (e) {}
+}
+</script>`;
+
+/** URLs the runner page may load as a page: itself only. The hosts refuse every other navigation. */
+export const RUNNER_BASE_URL = 'https://localhost/';
+export const isRunnerUrl = (url: string) => url === RUNNER_BASE_URL || url.startsWith('about:');
+
+/**
+ * The page loaded into a hidden runner. `network: false` (the default) is the sandboxed runner; `true` is the
+ * runner for code the user approved, which can reach any host.
+ */
+export function runnerHtml(network = false) {
+  const head = network
+    ? '<meta charset="utf-8">'
+    : `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP}">${SANDBOX_PRELUDE}`;
+  return RUNNER_PAGE.replace('<head>', `<head>${head}`);
+}
+
+const RUNNER_PAGE = `<!doctype html><html><head></head><body><script>
 const post = (m) => window.ReactNativeWebView.postMessage(JSON.stringify(m));
 const fmt = (v) => typeof v === 'string' ? v : (() => { try { return JSON.stringify(v, null, 2); } catch { return String(v); } })();
 const MAX_FILE_BYTES = ${MAX_SAVE_BYTES};
@@ -108,7 +156,7 @@ let pyodidePromise = null;
 function loadPyodideOnce() {
   if (!pyodidePromise) pyodidePromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js';
+    s.src = '${PYODIDE_BASE}pyodide.js';
     s.onload = () => loadPyodide().then((py) => { py.runPython(PY_HELPERS); return py; }).then(resolve, reject);
     s.onerror = () => { pyodidePromise = null; reject(new Error('Could not download Python (Pyodide). Check your internet connection.')); };
     document.head.appendChild(s);

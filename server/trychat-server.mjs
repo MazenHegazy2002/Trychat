@@ -10,6 +10,9 @@
 //   --max-file-mb=25      TRYCHAT_MAX_FILE_MB   largest file a friend can be sent
 //   --quota-mb=500        TRYCHAT_QUOTA_MB      total size of the files one account can share
 //   --max-files=200       TRYCHAT_MAX_FILES     how many shared files one account can keep
+//   --session-days=60     TRYCHAT_SESSION_DAYS  sign a device out after this many days without using the server
+//   --trust-proxy=IP,…    TRYCHAT_TRUST_PROXY   reverse proxies whose X-Forwarded-For is believed
+//                                               (default: loopback, i.e. Caddy/nginx on the same machine)
 //
 // Accounts sign in with email + password. Each account's memories, chats, projects, skills,
 // MCP server list and preferences are stored here, so every device signed in to the
@@ -77,6 +80,18 @@ const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
 const MAX_FILE_BYTES = Math.floor(positive(args['max-file-mb'] ?? process.env.TRYCHAT_MAX_FILE_MB, 25) * MB);
 const QUOTA_BYTES = Math.floor(positive(args['quota-mb'] ?? process.env.TRYCHAT_QUOTA_MB, 500) * MB);
 const MAX_FILES = Math.floor(positive(args['max-files'] ?? process.env.TRYCHAT_MAX_FILES, 200));
+const DAY = 24 * 60 * 60_000;
+const SESSION_TTL = positive(args['session-days'] ?? process.env.TRYCHAT_SESSION_DAYS, 60) * DAY;
+/** Signed-in devices per account; signing in on one more signs out the one used least recently. */
+const MAX_SESSIONS = 20;
+/** How stale a session's lastUsedAt may get before it is saved again (saving on every request would rewrite the index). */
+const TOUCH_EVERY = DAY;
+const TRUSTED_PROXIES = new Set(
+  String(args['trust-proxy'] ?? process.env.TRYCHAT_TRUST_PROXY ?? '127.0.0.1,::1,::ffff:127.0.0.1')
+    .split(',')
+    .map((a) => a.trim())
+    .filter(Boolean),
+);
 const MAX_FRIENDS = 500;
 const MAX_PENDING_REQUESTS = 50;
 const MAX_RECIPIENTS = 50;
@@ -123,7 +138,12 @@ async function loadIndex() {
   if (!index) {
     indexLoading ??= readJson(indexFile(), { users: {}, emails: {}, sessions: {} }).finally(() => (indexLoading = null));
     const loaded = await indexLoading;
-    index ??= loaded;
+    if (!index) {
+      // Sessions from before expiry existed count as used now, so upgrading the server signs no one out.
+      const now = Date.now();
+      for (const s of Object.values(loaded.sessions ?? {})) s.lastUsedAt ??= now;
+      index = loaded;
+    }
   }
   return index;
 }
@@ -185,9 +205,32 @@ function publicUser(u) {
   return { id: u.id, email: u.email, name: u.name, createdAt: u.createdAt };
 }
 
+const sessionExpired = (s, now = Date.now()) => now - (s.lastUsedAt ?? s.createdAt) > SESSION_TTL;
+
+/** Drops expired sessions, and the least recently used ones past MAX_SESSIONS for `userId`. True when any went. */
+function pruneSessions(userId) {
+  const now = Date.now();
+  let changed = false;
+  const mine = [];
+  for (const [hash, s] of Object.entries(index.sessions)) {
+    if (sessionExpired(s, now) || !own(index.users, s.userId)) {
+      delete index.sessions[hash];
+      changed = true;
+    } else if (s.userId === userId) mine.push([hash, s]);
+  }
+  mine.sort((a, b) => (b[1].lastUsedAt ?? b[1].createdAt) - (a[1].lastUsedAt ?? a[1].createdAt));
+  for (const [hash] of mine.slice(MAX_SESSIONS)) {
+    delete index.sessions[hash];
+    changed = true;
+  }
+  return changed;
+}
+
 async function newSession(userId) {
   const token = randomBytes(32).toString('base64url');
-  index.sessions[sha256(token)] = { userId, createdAt: Date.now() };
+  const now = Date.now();
+  index.sessions[sha256(token)] = { userId, createdAt: now, lastUsedAt: now };
+  pruneSessions(userId);
   await writeJson(indexFile(), index);
   return token;
 }
@@ -195,19 +238,54 @@ async function newSession(userId) {
 async function authenticate(req) {
   await loadIndex();
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-  const session = token && index.sessions[sha256(token)];
-  if (!session || !index.users[session.userId]) throw httpError(401, 'Please sign in again.');
-  return { user: index.users[session.userId], tokenHash: sha256(token) };
+  const tokenHash = token ? sha256(token) : '';
+  const session = tokenHash ? own(index.sessions, tokenHash) : undefined;
+  if (!session || !own(index.users, session.userId)) throw httpError(401, 'Please sign in again.');
+  const now = Date.now();
+  if (sessionExpired(session, now)) {
+    delete index.sessions[tokenHash];
+    await writeJson(indexFile(), index);
+    throw httpError(401, 'You were signed out after a long time away. Please sign in again.');
+  }
+  if (now - (session.lastUsedAt ?? 0) > TOUCH_EVERY) {
+    session.lastUsedAt = now;
+    await writeJson(indexFile(), index);
+  }
+  return { user: index.users[session.userId], tokenHash };
+}
+
+/**
+ * The client's address. Behind a reverse proxy on this machine (Caddy, nginx) every request comes from the proxy,
+ * so its X-Forwarded-For is used: the last address in it is the one the proxy itself saw (earlier ones are
+ * whatever the client claimed). Requests from anywhere else are never trusted with that header.
+ */
+function clientIp(req) {
+  const peer = req.socket.remoteAddress ?? '';
+  if (!TRUSTED_PROXIES.has(peer)) return peer;
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')
+    .map((a) => a.trim())
+    .filter(Boolean);
+  return forwarded.at(-1) ?? peer;
 }
 
 // Simple per-IP throttle for auth endpoints.
+const THROTTLE_WINDOW = 15 * 60_000;
 const attempts = new Map();
-function throttle(ip) {
+function throttle(req) {
+  const ip = clientIp(req);
   const now = Date.now();
-  const recent = (attempts.get(ip) ?? []).filter((t) => now - t < 15 * 60_000);
+  const recent = (attempts.get(ip) ?? []).filter((t) => now - t < THROTTLE_WINDOW);
   if (recent.length >= 20) throw httpError(429, 'Too many attempts. Try again in a few minutes.');
   recent.push(now);
   attempts.set(ip, recent);
+}
+
+/** Forgets throttle and rate-limit entries with nothing recent left, so the maps don't grow forever. */
+function sweepLimits() {
+  const now = Date.now();
+  for (const [ip, times] of attempts) if (!times.some((t) => now - t < THROTTLE_WINDOW)) attempts.delete(ip);
+  for (const [key, times] of hits) if (!times.some((t) => now - t < 60 * 60_000)) hits.delete(key);
 }
 
 function httpError(status, message) {
@@ -222,7 +300,7 @@ const routes = {
   'GET /health': async () => ({ ok: true, name: 'trychat-server', signup: ALLOW_SIGNUP }),
 
   'POST /auth/signup': async (req, body) => {
-    throttle(req.socket.remoteAddress);
+    throttle(req);
     if (!ALLOW_SIGNUP) throw httpError(403, 'Sign-up is turned off on this server.');
     await loadIndex();
     const email = normEmail(body.email);
@@ -246,7 +324,7 @@ const routes = {
   },
 
   'POST /auth/signin': async (req, body) => {
-    throttle(req.socket.remoteAddress);
+    throttle(req);
     await loadIndex();
     const id = index.emails[normEmail(body.email)];
     const user = id && index.users[id];
@@ -442,7 +520,7 @@ const tooLarge = () => httpError(413, `Files can be up to ${mb(MAX_FILE_BYTES)}.
 const overQuota = () =>
   httpError(507, `Your shared files can take up to ${mb(QUOTA_BYTES)} in total. Delete some under Friends → Shared by me first.`);
 
-// eslint-disable-next-line no-control-regex
+ 
 const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f<>:"|?*]/g;
 const BIDI_CHARS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
@@ -463,7 +541,7 @@ function sanitizeMime(raw) {
   return m.length <= 100 && /^[a-z0-9][\w.+-]*\/[a-z0-9][\w.+-]*$/.test(m) ? m : 'application/octet-stream';
 }
 
-// eslint-disable-next-line no-control-regex
+ 
 const cleanNote = (n) => String(n ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 500);
 const cleanKey = (k) => String(k ?? '').replace(/[^\w:.+=/-]/g, '').slice(0, 128) || undefined;
 
@@ -934,6 +1012,12 @@ const server = http.createServer(async (req, res) => {
 await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
 await fs.chmod(DATA_DIR, 0o700).catch(() => {});
 await sweepBlobs();
+await loadIndex();
+if (pruneSessions(null)) await writeJson(indexFile(), index);
+setInterval(sweepLimits, 10 * 60_000).unref();
+setInterval(() => {
+  if (index && pruneSessions(null)) writeJson(indexFile(), index).catch((e) => console.error('Could not save sessions:', e.message));
+}, DAY).unref();
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`TryChat server listening on http://0.0.0.0:${PORT}`);
   console.log(`Data: ${DATA_DIR} · sign-up ${ALLOW_SIGNUP ? 'open' : 'closed'}`);
