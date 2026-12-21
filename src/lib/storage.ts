@@ -58,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   systemPrompt: 'You are a helpful, knowledgeable assistant. Answer clearly and use Markdown when it helps.',
   builderMode: true,
   memoryEnabled: true,
+  shareMemoryWithProjects: true,
   stream: true,
   temperature: 0.7,
   transcriptionModel: 'whisper-1',

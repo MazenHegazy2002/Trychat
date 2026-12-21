@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
+import { TabBar, useTabBarSpace } from '../../components/TabBar';
 import { Card, Divider, EmptyState, Icon, IconButton, IconTile, PillButton, ScreenIntro, SearchField, SectionLabel } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { RADIUS, SIZE, TYPE, WIDE_BREAKPOINT, useTheme } from '../../lib/theme';
@@ -25,86 +26,90 @@ export default function ProjectsScreen() {
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const { projects, conversations } = useStore();
   const [query, setQuery] = useState('');
+  const tabSpace = useTabBarSpace();
 
   const q = query.trim().toLowerCase();
   const shown = [...projects]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .filter((p) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q));
-  const loose = [...conversations].filter((c) => !c.projectId).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
+  const loose = [...conversations].filter((c) => !c.projectId && !c.main).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
   const newProject = () => router.push('/projects/new');
 
   return (
-    <KeyboardAwareScrollView
-      style={{ backgroundColor: theme.bg }}
-      contentContainerStyle={[styles.page, wide && styles.pageWide]}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-    >
-      <Stack.Screen options={{ headerRight: () => <IconButton name="plus" label="New project" onPress={newProject} /> }} />
-      <ScreenIntro title="Projects">Folders of chats that share instructions and files.</ScreenIntro>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <KeyboardAwareScrollView
+        style={{ backgroundColor: theme.bg }}
+        contentContainerStyle={[styles.page, wide && styles.pageWide, { paddingBottom: 48 + tabSpace }]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+      >
+        <Stack.Screen options={{ headerRight: () => <IconButton name="plus" label="New project" onPress={newProject} /> }} />
+        <ScreenIntro title="Projects">Folders of chats that share instructions and files.</ScreenIntro>
 
-      {projects.length === 0 ? (
-        <Card>
-          <EmptyState icon="folder" title="No projects yet" action={<PillButton title="New project" icon="plus" onPress={newProject} />}>
-            Group chats into a project and give them shared instructions and files.
-          </EmptyState>
-        </Card>
-      ) : (
-        <>
-          <SearchField value={query} onChangeText={setQuery} placeholder="Search projects" style={{ marginBottom: 12 }} />
-          <View style={{ gap: 8 }}>
-            {shown.map((p) => {
-              const chats = conversations.filter((c) => c.projectId === p.id).length;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => router.push(`/projects/${p.id}`)}
-                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                    styles.project,
-                    { backgroundColor: pressed || hovered ? theme.fill : theme.surface, borderColor: theme.border },
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <IconTile name="folder" />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[TYPE.callout, { color: theme.ink, fontWeight: '600' }]} numberOfLines={1}>
-                      {p.name}
-                    </Text>
-                    {!!p.description && (
-                      <Text style={[TYPE.caption, { color: theme.inkMuted }]} numberOfLines={1}>
-                        {p.description}
-                      </Text>
-                    )}
-                    <Text style={[TYPE.caption, { color: theme.inkFaint, fontSize: 12, lineHeight: 16, marginTop: 2 }]}>
-                      {plural(chats, 'chat')} · {plural(p.files.length, 'file')}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-right" size={16} color={theme.inkFaint} />
-                </Pressable>
-              );
-            })}
-          </View>
-          {!!q && !shown.length && <EmptyState icon="search" title="No matching projects">{`Nothing matches “${query}”.`}</EmptyState>}
-        </>
-      )}
-
-      {loose.length > 0 && (
-        <>
-          <SectionLabel>Chats not in a project</SectionLabel>
+        {projects.length === 0 ? (
           <Card>
-            {loose.map((c, i) => (
-              <View key={c.id}>
-                {i > 0 && <Divider inset={16} />}
-                <ChatRow chat={c} />
-              </View>
-            ))}
+            <EmptyState icon="folder" title="No projects yet" action={<PillButton title="New project" icon="plus" onPress={newProject} />}>
+              Group chats into a project and give them shared instructions and files.
+            </EmptyState>
           </Card>
-          <Text style={[TYPE.caption, { color: theme.inkFaint, marginTop: 8, marginHorizontal: 4 }]}>
-            Long-press a chat in your chat list to move it into a project.
-          </Text>
-        </>
-      )}
-    </KeyboardAwareScrollView>
+        ) : (
+          <>
+            <SearchField value={query} onChangeText={setQuery} placeholder="Search projects" style={{ marginBottom: 12 }} />
+            <View style={{ gap: 8 }}>
+              {shown.map((p) => {
+                const chats = conversations.filter((c) => c.projectId === p.id).length;
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => router.push(`/projects/${p.id}`)}
+                    style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                      styles.project,
+                      { backgroundColor: pressed || hovered ? theme.fill : theme.surface, borderColor: theme.border },
+                    ]}
+                    accessibilityRole="button"
+                  >
+                    <IconTile name="folder" />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[TYPE.callout, { color: theme.ink, fontWeight: '600' }]} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      {!!p.description && (
+                        <Text style={[TYPE.caption, { color: theme.inkMuted }]} numberOfLines={1}>
+                          {p.description}
+                        </Text>
+                      )}
+                      <Text style={[TYPE.caption, { color: theme.inkFaint, fontSize: 12, lineHeight: 16, marginTop: 2 }]}>
+                        {plural(chats, 'chat')} · {plural(p.files.length, 'file')}
+                      </Text>
+                    </View>
+                    <Icon name="chevron-right" size={16} color={theme.inkFaint} />
+                  </Pressable>
+                );
+              })}
+            </View>
+            {!!q && !shown.length && <EmptyState icon="search" title="No matching projects">{`Nothing matches “${query}”.`}</EmptyState>}
+          </>
+        )}
+
+        {loose.length > 0 && (
+          <>
+            <SectionLabel>Chats not in a project</SectionLabel>
+            <Card>
+              {loose.map((c, i) => (
+                <View key={c.id}>
+                  {i > 0 && <Divider inset={16} />}
+                  <ChatRow chat={c} />
+                </View>
+              ))}
+            </Card>
+            <Text style={[TYPE.caption, { color: theme.inkFaint, marginTop: 8, marginHorizontal: 4 }]}>
+              Long-press a chat in your chat list to move it into a project.
+            </Text>
+          </>
+        )}
+      </KeyboardAwareScrollView>
+      <TabBar active="projects" />
+    </View>
   );
 }
 

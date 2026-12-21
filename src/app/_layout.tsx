@@ -54,7 +54,7 @@ function Navigator() {
           <Stack.Screen name="index" options={{ title: 'TryChat', headerShown: wide ? false : undefined }} />
           <Stack.Screen name="chat/[id]" options={{ title: '' }} />
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-          <Stack.Screen name="memory" options={{ title: 'Memory' }} />
+          <Stack.Screen name="memory" options={{ title: 'Memory', animation: wide ? undefined : 'fade' }} />
           <Stack.Screen name="connections" options={{ title: 'Connections' }} />
           <Stack.Screen name="account" options={{ title: 'Account' }} />
           <Stack.Screen name="skills" options={{ title: 'Skills' }} />
@@ -63,11 +63,11 @@ function Navigator() {
           <Stack.Screen name="plugins/[id]" options={{ title: '' }} />
           <Stack.Screen name="store" options={{ title: 'Store' }} />
           <Stack.Screen name="files" options={{ title: 'Files' }} />
-          <Stack.Screen name="tasks" options={{ title: 'Tasks & terminal' }} />
+          <Stack.Screen name="tasks" options={{ title: 'Tasks & terminal', animation: wide ? undefined : 'fade' }} />
           <Stack.Screen name="tasks/[id]" options={{ title: 'Task' }} />
           <Stack.Screen name="terminal" options={{ title: 'Laptop terminal' }} />
           <Stack.Screen name="friends" options={{ title: 'Friends' }} />
-          <Stack.Screen name="projects/index" options={{ title: 'Projects' }} />
+          <Stack.Screen name="projects/index" options={{ title: 'Projects', animation: wide ? undefined : 'fade' }} />
           <Stack.Screen name="projects/[id]" options={{ title: '' }} />
           <Stack.Screen name="projects/new" options={{ title: 'New project' }} />
           <Stack.Screen name="designs/index" options={{ title: 'Design studio' }} />

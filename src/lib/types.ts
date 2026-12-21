@@ -15,6 +15,8 @@ export interface ChatMessage {
   attachments?: Attachment[];
   /** What the user typed when `content` is an expanded slash command (shown instead of content). */
   displayText?: string;
+  /** Facts the assistant saved to memory in this reply (shown as a small note under it). */
+  memorySaved?: string[];
 }
 
 export interface Attachment {
@@ -54,6 +56,8 @@ export interface Conversation {
   projectId?: string;
   /** The workspace attached to this chat (ws.* tools). */
   workspaceId?: string;
+  /** The user's main chat: one running conversation pinned at the top of Chats. */
+  main?: boolean;
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
@@ -77,6 +81,8 @@ export interface Memory {
   text: string;
   createdAt: number;
   updatedAt?: number;
+  /** The chat the model learned it in. Missing: added by the user (or before sources were kept). */
+  source?: { conversationId: string; title: string };
 }
 
 /** Reusable instructions the model can load when a task matches (like Claude skills). */
@@ -222,6 +228,8 @@ export interface Settings {
   builderMode: boolean;
   /** Lets the model save long-term memories with <memory> tags. */
   memoryEnabled: boolean;
+  /** Chats inside a project read (and add to) memory too. Off: a project's chats only see their own messages. */
+  shareMemoryWithProjects: boolean;
   stream: boolean;
   temperature: number;
   /** Model for `/audio/transcriptions` (voice messages). Empty means whisper-1. */
