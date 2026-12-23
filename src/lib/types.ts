@@ -238,7 +238,7 @@ export interface Settings {
   transcriptionModel: string;
   /** NVIDIA API key from build.nvidia.com (secure storage). Used by models picked as `nvidia:…`. */
   nvidiaApiKey: string;
-  /** The NVIDIA model the "NVIDIA" entry in the model picker uses, e.g. nvidia/llama-3.1-nemotron-ultra-253b-v1. */
+  /** The NVIDIA model the "NVIDIA" entry in the model picker uses, e.g. nvidia/nemotron-3-super-120b-a12b. */
   nvidiaModel: string;
   /** Ask NVIDIA's reasoning models to think before answering (shown in a fold-out above the reply). */
   nvidiaThinking: boolean;

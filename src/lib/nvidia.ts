@@ -10,7 +10,7 @@
 export const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 
 /** The model used when Settings has none. Change it here (or in Settings → NVIDIA) to switch models. */
-export const NVIDIA_DEFAULT_MODEL = 'nvidia/llama-3.1-nemotron-ultra-253b-v1';
+export const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3-super-120b-a12b';
 
 export const NVIDIA_PREFIX = 'nvidia:';
 
