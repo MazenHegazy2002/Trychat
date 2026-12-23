@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, View, useWin
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { listModels } from '../lib/api';
+import { NVIDIA_CHOICE, isNvidiaModel, modelLabel } from '../lib/nvidia';
 import { useStore } from '../lib/store';
 import { FONT, RADIUS, TYPE, WIDE_BREAKPOINT, shadow, useTheme } from '../lib/theme';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -36,8 +37,13 @@ export function ModelPicker({ visible, selected, onSelect, onClose }: Props) {
       .finally(() => setLoading(false));
   };
 
-  const filtered = models.filter((m) => m.toLowerCase().includes(query.toLowerCase()));
-  const custom = query.trim() && !models.includes(query.trim()) ? query.trim() : '';
+  // NVIDIA's model (Settings → NVIDIA) is offered first; its entry follows that setting.
+  const all = [NVIDIA_CHOICE, ...models];
+  const filtered = all.filter((m) => {
+    const q = query.toLowerCase();
+    return m.toLowerCase().includes(q) || modelLabel(m, settings).toLowerCase().includes(q);
+  });
+  const custom = query.trim() && !all.includes(query.trim()) ? query.trim() : '';
 
   return (
     <Modal
@@ -116,6 +122,15 @@ export function ModelPicker({ visible, selected, onSelect, onClose }: Props) {
                     <Text style={[TYPE.callout, { color: theme.ink, flex: 1 }]} numberOfLines={1}>
                       Use “<Text style={styles.mono}>{item}</Text>”
                     </Text>
+                  ) : isNvidiaModel(item) ? (
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.mono, { color: theme.ink }, on && { fontFamily: FONT.monoSemibold }]} numberOfLines={1}>
+                        {modelLabel(item, settings)}
+                      </Text>
+                      <Text style={[TYPE.caption, { color: settings.nvidiaApiKey ? theme.inkMuted : theme.danger }]} numberOfLines={1}>
+                        {settings.nvidiaApiKey ? 'Uses your NVIDIA key' : 'Add your NVIDIA key in Settings first'}
+                      </Text>
+                    </View>
                   ) : (
                     <Text style={[styles.mono, { color: theme.ink, flex: 1 }, on && { fontFamily: FONT.monoSemibold }]} numberOfLines={1}>
                       {item}

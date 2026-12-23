@@ -17,6 +17,8 @@ export interface ChatMessage {
   displayText?: string;
   /** Facts the assistant saved to memory in this reply (shown as a small note under it). */
   memorySaved?: string[];
+  /** The model's thinking before this reply (reasoning models), shown folded above it. Never sent back. */
+  thinking?: string;
 }
 
 export interface Attachment {
@@ -234,6 +236,16 @@ export interface Settings {
   temperature: number;
   /** Model for `/audio/transcriptions` (voice messages). Empty means whisper-1. */
   transcriptionModel: string;
+  /** NVIDIA API key from build.nvidia.com (secure storage). Used by models picked as `nvidia:…`. */
+  nvidiaApiKey: string;
+  /** The NVIDIA model the "NVIDIA" entry in the model picker uses, e.g. nvidia/llama-3.1-nemotron-ultra-253b-v1. */
+  nvidiaModel: string;
+  /** Ask NVIDIA's reasoning models to think before answering (shown in a fold-out above the reply). */
+  nvidiaThinking: boolean;
+  /** Read each finished reply aloud. */
+  speakReplies: boolean;
+  /** Speaking speed for read-aloud and voice mode; 1 is normal. */
+  speechRate: number;
   /** How many of the most recent messages are sent with each request. */
   contextMessages: number;
   /** GitHub personal access token (secure storage). */

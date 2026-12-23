@@ -22,8 +22,10 @@ import {
   TextField,
 } from '../components/ui';
 import type { IconName } from '../components/ui';
-import { listModels } from '../lib/api';
+import { listModels, nvidiaTarget } from '../lib/api';
 import { setBackgroundEnabled, subscribeBackgroundEnabled } from '../lib/background';
+import { NVIDIA_CHOICE, NVIDIA_DEFAULT_MODEL, modelLabel } from '../lib/nvidia';
+import { stopSpeaking, speakReply } from '../lib/speech';
 import { DEFAULT_SETTINGS } from '../lib/storage';
 import { useStore } from '../lib/store';
 import { githubConnected, laptopConnected } from '../lib/tools';
@@ -47,6 +49,7 @@ const APPEARANCE = [
 
 const TEMPERATURES = [0, 0.3, 0.7, 1, 1.3].map((t) => ({ value: String(t), label: String(t) }));
 const HISTORY = [10, 20, 40, 80, 200].map((n) => ({ value: String(n), label: String(n) }));
+const SPEECH_RATES = [0.8, 1, 1.2, 1.5].map((r) => ({ value: String(r), label: `${r}×` }));
 
 interface NavRow {
   href: Href;
@@ -67,6 +70,9 @@ export default function SettingsScreen() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [showKey, setShowKey] = useState(false);
+  const [showNvidiaKey, setShowNvidiaKey] = useState(false);
+  const [nvidiaTesting, setNvidiaTesting] = useState(false);
+  const [nvidiaResult, setNvidiaResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [background, setBackground] = useState(true);
   useEffect(() => subscribeBackgroundEnabled(setBackground), []);
 
@@ -87,6 +93,25 @@ export default function SettingsScreen() {
       setTestResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const testNvidia = async () => {
+    setNvidiaTesting(true);
+    setNvidiaResult(null);
+    try {
+      if (!draft.nvidiaApiKey) throw new Error('Paste your NVIDIA API key first.');
+      const models = await listModels(nvidiaTarget(draft));
+      const wanted = draft.nvidiaModel.trim() || NVIDIA_DEFAULT_MODEL;
+      setNvidiaResult(
+        models.includes(wanted)
+          ? { ok: true, text: `NVIDIA offers ${wanted}.` }
+          : { ok: false, text: `NVIDIA answered, but it doesn’t list ${wanted}. Check the model name on build.nvidia.com.` },
+      );
+    } catch (e) {
+      setNvidiaResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setNvidiaTesting(false);
     }
   };
 
@@ -232,6 +257,65 @@ export default function SettingsScreen() {
         )}
       </View>
 
+      <SectionLabel>NVIDIA</SectionLabel>
+      <View style={styles.stack}>
+        <TextField
+          label="NVIDIA API key"
+          hint="From build.nvidia.com. Stored securely on this device."
+          value={draft.nvidiaApiKey}
+          onChangeText={(v) => set('nvidiaApiKey', v.trim())}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry={!showNvidiaKey}
+          placeholder="nvapi-…"
+          mono
+          right={
+            <FieldAction
+              title={showNvidiaKey ? 'Hide' : 'Show'}
+              label={showNvidiaKey ? 'Hide NVIDIA API key' : 'Show NVIDIA API key'}
+              onPress={() => setShowNvidiaKey((s) => !s)}
+            />
+          }
+        />
+        <TextField
+          label="NVIDIA model"
+          hint="Chats set to “NVIDIA” in the model picker use this model."
+          value={draft.nvidiaModel}
+          onChangeText={(v) => set('nvidiaModel', v.trim())}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder={NVIDIA_DEFAULT_MODEL}
+          mono
+          accessibilityLabel="NVIDIA model"
+        />
+        <Card>
+          <SwitchRow
+            title="Show thinking"
+            subtitle="Let Nemotron reason before it answers. Its thinking appears folded above the reply."
+            value={draft.nvidiaThinking}
+            onValueChange={(v) => set('nvidiaThinking', v)}
+          />
+        </Card>
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <PillButton title="Test NVIDIA" variant="secondary" onPress={testNvidia} loading={nvidiaTesting} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <PillButton
+              title={draft.model === NVIDIA_CHOICE ? 'Default for new chats' : 'Use for new chats'}
+              variant="secondary"
+              disabled={draft.model === NVIDIA_CHOICE}
+              onPress={() => set('model', NVIDIA_CHOICE)}
+            />
+          </View>
+        </View>
+        {nvidiaResult && (
+          <Banner tone={nvidiaResult.ok ? 'success' : 'danger'} title={nvidiaResult.ok ? 'Connected.' : 'Couldn’t use NVIDIA.'}>
+            {nvidiaResult.text}
+          </Banner>
+        )}
+      </View>
+
       <SectionLabel>Model</SectionLabel>
       <View style={styles.stack}>
         <View style={styles.field}>
@@ -239,7 +323,7 @@ export default function SettingsScreen() {
           <Pressable
             onPress={() => setPickerOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel={`Default model for new chats, ${draft.model || 'not chosen'}`}
+            accessibilityLabel={`Default model for new chats, ${draft.model ? modelLabel(draft.model, draft) : 'not chosen'}`}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
               styles.select,
               { backgroundColor: theme.fill, borderColor: pressed || hovered ? theme.ink : theme.borderStrong },
@@ -252,7 +336,7 @@ export default function SettingsScreen() {
               ]}
               numberOfLines={1}
             >
-              {draft.model || 'Tap to choose a model'}
+              {draft.model ? modelLabel(draft.model, draft) : 'Tap to choose a model'}
             </Text>
             <Icon name="chevron-down" size={16} />
           </Pressable>
@@ -283,6 +367,33 @@ export default function SettingsScreen() {
             options={HISTORY}
             value={String(draft.contextMessages)}
             onChange={(v) => set('contextMessages', Number(v))}
+          />
+        </View>
+      </View>
+
+      <SectionLabel>Voice</SectionLabel>
+      <View style={styles.stack}>
+        <Card>
+          <SwitchRow
+            title="Read replies aloud"
+            subtitle="Speak each finished reply. Code blocks are skipped. Voice mode always speaks."
+            value={draft.speakReplies}
+            onValueChange={(v) => {
+              set('speakReplies', v);
+              if (!v) stopSpeaking();
+            }}
+          />
+        </Card>
+        <View style={styles.field}>
+          <FieldLabel>Speaking speed: {draft.speechRate}×</FieldLabel>
+          <SegmentedControl
+            label="Speaking speed"
+            options={SPEECH_RATES}
+            value={String(draft.speechRate)}
+            onChange={(v) => {
+              set('speechRate', Number(v));
+              speakReply('This is how replies will sound.', Number(v));
+            }}
           />
         </View>
       </View>
@@ -402,6 +513,7 @@ const styles = StyleSheet.create({
   accountCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: RADIUS.md, borderWidth: 1 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   stack: { gap: 16 },
+  row: { flexDirection: 'row', gap: 12 },
   field: { gap: 6 },
   select: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderRadius: RADIUS.sm, borderWidth: 1, paddingLeft: 14, paddingRight: 12 },
   fieldAction: { minHeight: 40, paddingHorizontal: 12, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },

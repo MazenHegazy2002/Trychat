@@ -719,6 +719,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             raw = text;
             setAssistant({ content: display(text) });
           },
+          onThinking: (thinking) => setAssistant({ thinking }),
         });
       } catch (e) {
         if (!controller.signal.aborted) {
