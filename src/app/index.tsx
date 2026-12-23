@@ -1,10 +1,10 @@
 import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MoveToProjectSheet } from '../components/MoveToProjectSheet';
 import { StorageIssuesBanner } from '../components/StorageIssues';
+import { TabBar, useTabBarSpace } from '../components/TabBar';
 import { TasksPill } from '../components/TasksPill';
 import { Text } from '../components/Text';
 import { TextPrompt } from '../components/TextPrompt';
@@ -53,6 +53,42 @@ function Shortcut({ icon, label, count, onPress }: { icon: IconName; label: stri
   );
 }
 
+/** The user's one running chat, pinned above the chat list. */
+function MainChatCard() {
+  const theme = useTheme();
+  const { conversations, openMainChat } = useStore();
+  const main = conversations.filter((c) => c.main).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const last = main && [...main.messages].reverse().find((m) => !m.toolResult && shownText(m));
+  return (
+    <Pressable
+      onPress={() => router.push(`/chat/${openMainChat()}`)}
+      accessibilityRole="button"
+      accessibilityLabel="Main chat"
+      accessibilityHint="Opens your main chat, which reads your memory"
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.mainCard,
+        { backgroundColor: pressed || hovered ? theme.fill : theme.surface, borderColor: theme.border },
+      ]}
+    >
+      <View style={[styles.mainIcon, { backgroundColor: theme.accentSoft }]}>
+        <Icon name="message-circle" size={20} color={theme.accent} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
+          <Text style={[TYPE.callout, { flex: 1, color: theme.ink, fontWeight: '600' }]} numberOfLines={1}>
+            Main chat
+          </Text>
+          {!!main?.messages.length && <Text style={[TYPE.caption, { color: theme.inkFaint }]}>{timeAgo(main.updatedAt)}</Text>}
+        </View>
+        <Text style={[TYPE.caption, { color: theme.inkMuted }]} numberOfLines={1}>
+          {last ? shownText(last).replace(/\s+/g, ' ') : 'One running chat for anything. It reads your memory.'}
+        </Text>
+      </View>
+      <Icon name="chevron-right" size={16} color={theme.inkFaint} />
+    </Pressable>
+  );
+}
+
 function SetupBanner() {
   const { settings } = useStore();
   if (settings.apiKey && settings.model) return null;
@@ -96,19 +132,21 @@ function WideHome() {
 
 export default function ConversationsScreen() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { conversations, projects, memories, createConversation, deleteConversation, renameConversation } = useStore();
+  const { conversations, projects, createConversation, deleteConversation, renameConversation } = useStore();
   const [moving, setMoving] = useState<string | null>(null);
   const projectName = (id?: string) => projects.find((p) => p.id === id)?.name;
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const tabSpace = useTabBarSpace();
 
   if (width >= WIDE_BREAKPOINT) return <WideHome />;
 
   const q = query.toLowerCase();
   const list = [...conversations]
     .sort((a, b) => b.updatedAt - a.updatedAt)
+    // The main chat is pinned above the list, so it only shows here as a search result.
+    .filter((c) => (q ? true : !c.main))
     .filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => shownText(m).toLowerCase().includes(q)));
 
   const newChat = () => {
@@ -160,15 +198,15 @@ export default function ConversationsScreen() {
         keyboardDismissMode="on-drag"
         data={list}
         keyExtractor={(c) => c.id}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 104 }}
+        contentContainerStyle={{ paddingBottom: tabSpace + 88 }}
         ListHeaderComponent={
           query ? null : (
             <View>
+              <MainChatCard />
+              {/* Projects and Memory live in the tab bar below. */}
               <View style={styles.grid}>
-                <Shortcut icon="folder" label="Projects" count={projects.length} onPress={() => router.push('/projects')} />
                 <Shortcut icon="code" label="Workspaces" onPress={() => router.push('/workspaces')} />
                 <Shortcut icon="pen-tool" label="Design" onPress={() => router.push('/designs')} />
-                <Shortcut icon="book-open" label="Memory" count={memories.length} onPress={() => router.push('/memory')} />
               </View>
               {list.length > 0 && (
                 <Text style={[TYPE.overline, styles.overline, { color: theme.inkFaint }]} accessibilityRole="header" accessibilityLabel="Recent">
@@ -237,18 +275,31 @@ export default function ConversationsScreen() {
         accessibilityLabel="New chat"
         style={({ pressed }) => [
           styles.fab,
-          { backgroundColor: pressed ? theme.accentPress : theme.accent, bottom: insets.bottom + 20 },
+          { backgroundColor: pressed ? theme.accentPress : theme.accent, bottom: tabSpace + 16 },
           shadow(theme, 'glow'),
         ]}
       >
         <Icon name="edit" size={20} color={theme.onAccent} />
         <Text style={{ color: theme.onAccent, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>New chat</Text>
       </Pressable>
+      <TabBar active="chats" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  mainCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    minHeight: 64,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  mainIcon: { width: 40, height: 40, borderRadius: RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
   tile: {
     flexGrow: 1,

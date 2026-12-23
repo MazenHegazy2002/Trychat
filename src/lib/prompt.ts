@@ -51,7 +51,8 @@ export function buildSystemPrompt(ctx: ToolContext, memories: Memory[], project?
   if (project) parts.push(projectSection(project));
   if (settings.builderMode) parts.push(BUILDER_INSTRUCTIONS);
   parts.push(FILE_FORMATS);
-  if (settings.memoryEnabled) {
+  // A project's chats skip memory when the user keeps projects to themselves.
+  if (settings.memoryEnabled && (!project || settings.shareMemoryWithProjects !== false)) {
     parts.push(MEMORY_INSTRUCTIONS);
     parts.push(
       memories.length

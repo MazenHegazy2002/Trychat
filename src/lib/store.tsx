@@ -58,6 +58,8 @@ interface Store {
   /** Pass a function to build the patch from the latest settings (safe across awaits). */
   updateSettings: (patch: Partial<Settings> | ((prev: Settings) => Partial<Settings>)) => Promise<void>;
   createConversation: (projectId?: string, workspaceId?: string) => Conversation;
+  /** The id of the user's main chat, made the first time it is opened. */
+  openMainChat: () => string;
   /** Creates or updates a project. */
   saveProject: (project: Project) => void;
   /** Deletes a project; its chats move out of it (they are kept). */
@@ -509,6 +511,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return conv;
   }, []);
 
+  const openMainChat = useCallback((): string => {
+    // If two devices each made one before syncing, the oldest is the main chat.
+    const existing = convRef.current.filter((c) => c.main).sort((a, b) => a.createdAt - b.createdAt)[0];
+    if (existing) return existing.id;
+    const now = Date.now();
+    const conv: Conversation = { id: uid(), title: 'Main chat', model: settingsRef.current.model, main: true, messages: [], createdAt: now, updatedAt: now };
+    convRef.current = [conv, ...convRef.current]; // a second tap before the next render finds it
+    setConversations((list) => [conv, ...list]);
+    return conv.id;
+  }, []);
+
   const installPlugin = useCallback((plugin: Plugin) => {
     const now = Date.now();
     setPlugins((list) => {
@@ -622,22 +635,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setConversations([]);
   }, [markDeleted]);
 
-  const applyMemoryOps = useCallback((raw: string) => {
+  /** Applies <memory>/<forget> tags from a reply; returns the facts that were newly saved. */
+  const applyMemoryOps = useCallback((raw: string, source?: Memory['source']): string[] => {
     const { remember, forget } = extractMemoryOps(raw);
-    if (!remember.length && !forget.length) return;
+    if (!remember.length && !forget.length) return [];
+    const lower = (s: string) => s.toLowerCase().trim();
+    const forgotten = (m: Memory) => forget.some((f) => lower(m.text) === lower(f) || lower(m.text).includes(lower(f)));
+    const kept = memRef.current.filter((m) => !forgotten(m));
+    const saved = remember.filter(
+      (text, i) => !kept.some((m) => lower(m.text) === lower(text)) && remember.findIndex((t) => lower(t) === lower(text)) === i,
+    );
     setMemories((list) => {
-      const lower = (s: string) => s.toLowerCase().trim();
-      let next = list.filter(
-        (m) => !forget.some((f) => lower(m.text) === lower(f) || lower(m.text).includes(lower(f))),
-      );
+      let next = list.filter((m) => !forgotten(m));
       markDeleted('memories', list.filter((m) => !next.includes(m)).map((m) => m.id));
       for (const text of remember) {
         if (!next.some((m) => lower(m.text) === lower(text))) {
-          next = [...next, { id: uid(), text, createdAt: Date.now() }];
+          const now = Date.now();
+          next = [...next, { id: uid(), text, createdAt: now, updatedAt: now, ...(source ? { source } : {}) }];
         }
       }
       return next;
     });
+    return saved;
   }, [markDeleted]);
 
   const endBusy = useCallback((conversationId: string) => {
@@ -711,7 +730,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       delete controllers.current[conversationId];
       endTask(taskId, controller.signal.aborted ? 'cancelled' : 'done', { output: display(raw) });
-      if (s.memoryEnabled) applyMemoryOps(raw);
+      if (s.memoryEnabled) {
+        const title = convRef.current.find((c) => c.id === conversationId)?.title ?? conv?.title ?? 'a chat';
+        const saved = applyMemoryOps(raw, { conversationId, title });
+        if (saved.length) setAssistant({ memorySaved: saved });
+      }
 
       const { call, before } = controller.signal.aborted ? { call: null, before: raw } : parseToolCall(raw, toolCtx(model, conversationId));
       if (!call) {
@@ -811,7 +834,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...(displayText ? { displayText } : {}),
       };
       attachments.forEach((a) => addToLibrary(a, conversationId).catch(() => {}));
-      if (conv.messages.length === 0) renameConversation(conversationId, titleFrom(displayText || text || attachments[0].name));
+      if (conv.messages.length === 0 && !conv.main) renameConversation(conversationId, titleFrom(displayText || text || attachments[0].name));
       await respond(conversationId, [...conv.messages, userMsg]);
     },
     [respond, renameConversation],
@@ -883,6 +906,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         syncNow,
         updateSettings,
         createConversation,
+        openMainChat,
         saveProject,
         deleteProject,
         moveConversation,

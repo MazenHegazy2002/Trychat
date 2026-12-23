@@ -2,6 +2,7 @@ import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { TabBar, useTabBarSpace } from '../components/TabBar';
 import { EmptyState, Icon, IconButton, PillButton, RunningDot, SegmentedControl, StatusBadge, TextAction } from '../components/ui';
 import type { IconName } from '../components/ui';
 import { useStore } from '../lib/store';
@@ -31,8 +32,24 @@ function liveStatus(task: Task, elapsed: string): string {
   return `${task.kind} · ${elapsed}`;
 }
 
+/** The project or chat a task belongs to, as a small tag under its title. */
+function WhereTag({ where }: { where?: { label: string; project: boolean } }) {
+  const theme = useTheme();
+  if (!where) return null;
+  return (
+    <View style={[styles.tag, { backgroundColor: theme.fill }]}>
+      <Icon name={where.project ? 'layers' : 'message-circle'} size={12} color={theme.inkMuted} />
+      <Text numberOfLines={1} style={{ color: theme.inkMuted, fontSize: 12, lineHeight: 16, flexShrink: 1 }}>
+        {where.label}
+      </Text>
+    </View>
+  );
+}
+
+type Where = { label: string; project: boolean } | undefined;
+
 /** A running task: Ember dot, title, a Geist Mono status line and Stop. */
-function RunningCard({ task, now }: { task: Task; now: number }) {
+function RunningCard({ task, now, where }: { task: Task; now: number; where: Where }) {
   const theme = useTheme();
   const elapsed = formatElapsed(Math.max(now, task.startedAt) - task.startedAt);
   return (
@@ -53,6 +70,7 @@ function RunningCard({ task, now }: { task: Task; now: number }) {
         <Text numberOfLines={1} style={[TYPE.codeLabel, { color: theme.inkMuted, fontFamily: FONT.mono }]}>
           {liveStatus(task, elapsed)}
         </Text>
+        <WhereTag where={where} />
       </View>
       {task.cancellable ? (
         <PillButton title="Stop" variant="secondary" size="sm" onPress={() => cancelTask(task.id)} accessibilityHint={`Stops ${task.title}`} />
@@ -64,7 +82,7 @@ function RunningCard({ task, now }: { task: Task; now: number }) {
 }
 
 /** A finished task as a tool step: kind icon, title, details and a status word. */
-function FinishedRow({ task }: { task: Task }) {
+function FinishedRow({ task, where }: { task: Task; where: Where }) {
   const theme = useTheme();
   const failed = task.status === 'failed';
   const detail = `${formatElapsed((task.endedAt ?? task.startedAt) - task.startedAt)} · ${new Date(task.startedAt).toLocaleString()}${
@@ -87,6 +105,7 @@ function FinishedRow({ task }: { task: Task }) {
         <Text numberOfLines={1} style={{ color: theme.inkMuted, fontSize: 12, lineHeight: 16 }}>
           {detail}
         </Text>
+        <WhereTag where={where} />
       </View>
       {task.status === 'done' ? (
         <StatusBadge tone="success">Done</StatusBadge>
@@ -101,7 +120,15 @@ function FinishedRow({ task }: { task: Task }) {
 
 export default function TasksScreen() {
   const theme = useTheme();
-  const { settings } = useStore();
+  const { settings, conversations, projects } = useStore();
+  const tabSpace = useTabBarSpace();
+  /** Tags each task with its chat's project, or the chat itself. */
+  const whereOf = (task: Task): Where => {
+    const conv = task.conversationId ? conversations.find((c) => c.id === task.conversationId) : undefined;
+    if (!conv) return undefined;
+    const project = conv.projectId ? projects.find((p) => p.id === conv.projectId) : undefined;
+    return project ? { label: project.name, project: true } : { label: conv.title, project: false };
+  };
   const { width } = useWindowDimensions();
   const tasks = useTasks();
   const running = tasks.filter((t) => t.status === 'running');
@@ -126,7 +153,7 @@ export default function TasksScreen() {
         data={data}
         extraData={now}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 32, gap: 8, maxWidth: SIZE.contentMax + gutter * 2, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 32 + tabSpace, gap: 8, maxWidth: SIZE.contentMax + gutter * 2, width: '100%', alignSelf: 'center' }}
         ListHeaderComponent={
           <View style={{ paddingTop: 8, paddingBottom: 8, gap: 4 }}>
             <SegmentedControl
@@ -146,7 +173,9 @@ export default function TasksScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) => (item.status === 'running' ? <RunningCard task={item} now={now} /> : <FinishedRow task={item} />)}
+        renderItem={({ item }) =>
+          item.status === 'running' ? <RunningCard task={item} now={now} where={whereOf(item)} /> : <FinishedRow task={item} where={whereOf(item)} />
+        }
         ListEmptyComponent={
           tab === 'running' ? (
             <EmptyState
@@ -163,11 +192,13 @@ export default function TasksScreen() {
           )
         }
       />
+      <TabBar active="tasks" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 64, borderRadius: RADIUS.md, borderWidth: 1 },
+  tag: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.xs, maxWidth: '100%' },
   step: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 6, minHeight: 56, borderRadius: RADIUS.md, borderWidth: 1 },
 });

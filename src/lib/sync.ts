@@ -70,6 +70,7 @@ export const SYNCED_PREFS = [
   'systemPrompt',
   'builderMode',
   'memoryEnabled',
+  'shareMemoryWithProjects',
   'stream',
   'temperature',
   'transcriptionModel',

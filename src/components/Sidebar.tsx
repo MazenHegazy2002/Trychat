@@ -32,6 +32,7 @@ function NavRow({
   pathname,
   count,
   running,
+  onPress,
 }: {
   icon: IconName;
   label: string;
@@ -39,12 +40,14 @@ function NavRow({
   pathname: string;
   count?: number;
   running?: number;
+  /** Instead of going to href (which still marks the row selected). */
+  onPress?: () => void;
 }) {
   const theme = useTheme();
   const selected = pathname === href || (href !== '/' && pathname.startsWith(href + '/'));
   return (
     <Pressable
-      onPress={() => go(pathname, href)}
+      onPress={() => (onPress ? onPress() : go(pathname, href))}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
@@ -96,7 +99,8 @@ export function Sidebar() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
-  const { conversations, projects, memories, account, createConversation } = useStore();
+  const { conversations, projects, memories, account, createConversation, openMainChat } = useStore();
+  const mainChat = conversations.filter((c) => c.main).sort((a, b) => a.createdAt - b.createdAt)[0];
   const running = useTasks().filter((t) => t.status === 'running').length;
   const [query, setQuery] = useState('');
   const search = useRef<ComponentRef<typeof TextInput>>(null);
@@ -119,6 +123,8 @@ export function Sidebar() {
     () =>
       [...conversations]
         .sort((a, b) => b.updatedAt - a.updatedAt)
+        // The main chat has its own row at the top, so the list only shows it as a search result.
+        .filter((c) => (q ? true : !c.main))
         .filter((c) => !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => (m.displayText ?? m.content).toLowerCase().includes(q))),
     [conversations, q],
   );
@@ -133,6 +139,13 @@ export function Sidebar() {
     <View>
       {!q && (
         <View style={{ gap: 2, paddingTop: 12 }}>
+          <NavRow
+            icon="message-circle"
+            label="Main chat"
+            href={mainChat ? `/chat/${mainChat.id}` : '/chat/main'}
+            pathname={pathname}
+            onPress={() => go(pathname, `/chat/${openMainChat()}`)}
+          />
           <NavRow icon="folder" label="Projects" href="/projects" pathname={pathname} count={projects.length} />
           <NavRow icon="code" label="Workspaces" href="/workspaces" pathname={pathname} />
           <NavRow icon="pen-tool" label="Design studio" href="/designs" pathname={pathname} />

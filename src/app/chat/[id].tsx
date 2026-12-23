@@ -198,6 +198,19 @@ export default function ChatScreen() {
     return (
       <Pressable onLongPress={() => onMessageLongPress(item)} style={[column, styles.assistantRow]}>
         {item.content ? <Markdown text={item.content} /> : null}
+        {!!item.memorySaved?.length && (
+          <Pressable
+            onPress={() => router.push('/memory')}
+            accessibilityRole="button"
+            accessibilityLabel={`Saved to memory: ${item.memorySaved.join('; ')}`}
+            accessibilityHint="Opens Memory"
+            style={({ pressed }) => [styles.memoryNote, { backgroundColor: pressed ? theme.fill : theme.surfaceRaised }]}
+          >
+            <Icon name="book-open" size={16} color={theme.inkMuted} />
+            <Text style={[TYPE.caption, { flex: 1, color: theme.inkMuted }]}>Saved to memory: {item.memorySaved.join('; ')}</Text>
+            <Text style={[TYPE.caption, { color: theme.accent, fontWeight: '500' }]}>View</Text>
+          </Pressable>
+        )}
         {item.toolCall && (
           <ToolCallCard
             call={item.toolCall}
@@ -553,6 +566,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   assistantRow: { marginVertical: 10 },
+  memoryNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 8,
+    minHeight: SIZE.controlMd,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+  },
   error: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: RADIUS.md, paddingLeft: 12, paddingRight: 8, marginTop: 8 },
   errorText: { flex: 1, fontSize: 14, lineHeight: 20, paddingVertical: 12 },
   actions: { flexDirection: 'row', gap: 4, marginTop: 8, marginLeft: -10 },

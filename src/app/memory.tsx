@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { TabBar, useTabBarSpace } from '../components/TabBar';
 import { Text } from '../components/Text';
 import { TextPrompt } from '../components/TextPrompt';
-import { Banner, Divider, EmptyState, IconButton, PillButton, TextField } from '../components/ui';
+import { Banner, ClaySwitch, Divider, EmptyState, IconButton, PillButton, TextField } from '../components/ui';
 import { useStore } from '../lib/store';
 import { RADIUS, SIZE, TYPE, WIDE_BREAKPOINT, useTheme } from '../lib/theme';
 import type { Memory } from '../lib/types';
@@ -15,7 +16,17 @@ export default function MemoryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
-  const { memories, settings, addMemory, updateMemory, deleteMemory, clearMemories } = useStore();
+  const { memories, settings, conversations, updateSettings, addMemory, updateMemory, deleteMemory, clearMemories } = useStore();
+  const tabSpace = useTabBarSpace();
+
+  /** Where a fact came from: the chat it was learned in (by its current title), or the user. */
+  const sourceOf = (m: Memory) => {
+    const when = new Date(m.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    if (!m.source) return `Added ${when}`;
+    const title = conversations.find((c) => c.id === m.source!.conversationId)?.title ?? m.source.title;
+    return `Learned in ${title} · ${when}`;
+  };
+
   const [editing, setEditing] = useState<Memory | null>(null);
   const [text, setText] = useState('');
 
@@ -37,6 +48,23 @@ export default function MemoryScreen() {
         <Banner tone="warning" onPress={() => router.push('/settings')}>
           Long-term memory is turned off in Settings, so these are not sent to the model.
         </Banner>
+      )}
+      {settings.memoryEnabled && (
+        <View style={[styles.share, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[TYPE.callout, { color: theme.ink, fontWeight: '500' }]}>Share memory with projects</Text>
+            <Text style={[TYPE.caption, { color: theme.inkMuted }]}>
+              {settings.shareMemoryWithProjects !== false
+                ? 'Chats in your projects read and add to these facts too.'
+                : 'Off: chats in a project only see their own messages.'}
+            </Text>
+          </View>
+          <ClaySwitch
+            label="Share memory with projects"
+            value={settings.shareMemoryWithProjects !== false}
+            onValueChange={(v) => updateSettings({ shareMemoryWithProjects: v })}
+          />
+        </View>
       )}
       <View style={styles.addRow}>
         <TextField
@@ -62,7 +90,7 @@ export default function MemoryScreen() {
         keyExtractor={(m) => m.id}
         contentContainerStyle={[
           styles.content,
-          { paddingHorizontal: wide ? 24 : 16, paddingTop: wide ? 24 : 16, paddingBottom: insets.bottom + 32 },
+          { paddingHorizontal: wide ? 24 : 16, paddingTop: wide ? 24 : 16, paddingBottom: (tabSpace || insets.bottom) + 32 },
         ]}
         ListHeaderComponent={header}
         ListEmptyComponent={
@@ -94,6 +122,12 @@ export default function MemoryScreen() {
                   ]}
                 >
                   <Text style={[TYPE.callout, { color: theme.ink }]}>{item.text}</Text>
+                  <Text
+                    style={[TYPE.caption, { color: theme.inkFaint, marginTop: 2 }]}
+                    numberOfLines={1}
+                  >
+                    {sourceOf(item)}
+                  </Text>
                 </Pressable>
                 <IconButton name="edit-2" label="Edit memory" onPress={() => setEditing(item)} />
                 <IconButton name="trash-2" label="Delete memory" onPress={() => deleteMemory(item.id)} />
@@ -127,6 +161,7 @@ export default function MemoryScreen() {
         onSubmit={(value) => editing && updateMemory(editing.id, value)}
         onClose={() => setEditing(null)}
       />
+      <TabBar active="memory" />
     </View>
   );
 }
@@ -134,6 +169,7 @@ export default function MemoryScreen() {
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: SIZE.contentMax, alignSelf: 'center' },
   header: { gap: 16, paddingBottom: 16 },
+  share: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: RADIUS.md, borderWidth: 1 },
   addRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   item: { borderLeftWidth: 1, borderRightWidth: 1, overflow: 'hidden' },
   first: { borderTopWidth: 1, borderTopLeftRadius: RADIUS.md, borderTopRightRadius: RADIUS.md },
