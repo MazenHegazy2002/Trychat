@@ -105,7 +105,7 @@ jobs:
 
       # Also publish to the public "latest" release, so anyone can download it without a GitHub login.
       - name: Publish to the latest release
-        # One-time: publish this build with the debug key, like the APK it replaces. Reverted right after the run.
+        if: steps.signing.outputs.signed == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
