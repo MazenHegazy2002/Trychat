@@ -19,6 +19,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The signing secrets below are saved in this environment (Settings → Environments → production).
+    environment: production
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +43,8 @@ jobs:
         env:
           EXPO_NO_TELEMETRY: 1
 
-      # Release builds are signed with your own upload key (plugins/withReleaseSigning.js). Add these repository
-      # secrets (Settings → Secrets and variables → Actions):
+      # Release builds are signed with your own upload key (plugins/withReleaseSigning.js). Add these secrets
+      # to the "production" environment (Settings → Environments → production → Environment secrets):
       #   ANDROID_KEYSTORE_BASE64   the keystore file, base64-encoded (base64 -w0 upload.jks)
       #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
       # Make a keystore once with:
