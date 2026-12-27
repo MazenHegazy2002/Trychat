@@ -1,7 +1,7 @@
 import { TasksPill } from '../../components/TasksPill';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -26,12 +26,16 @@ import { SlashMenu, isTypingSlashCommand } from '../../components/SlashMenu';
 import { pickFiles, pickImages, takePhoto, transcribeVoice, voiceAttachment } from '../../lib/attachments';
 import { takeQueuedAttachments } from '../../lib/library';
 import { VoiceRecorder } from '../../components/Voice';
+import { VoiceMode } from '../../components/VoiceMode';
+import { ThinkingFold } from '../../components/Thinking';
 import { Markdown } from '../../components/Markdown';
 import { ModelPicker } from '../../components/ModelPicker';
 import { MoveToProjectSheet } from '../../components/MoveToProjectSheet';
 import { ToolCallCard } from '../../components/ToolCallCard';
 import { TextPrompt } from '../../components/TextPrompt';
+import { modelLabel } from '../../lib/nvidia';
 import { resolveSlashCommand } from '../../lib/plugins';
+import { speakReply, stopSpeaking, useSpeakingKey } from '../../lib/speech';
 import { useStore } from '../../lib/store';
 import { githubConnected, laptopConnected } from '../../lib/tools';
 import { FONT, RADIUS, SIZE, TYPE, WIDE_BREAKPOINT, shadow, useTheme } from '../../lib/theme';
@@ -90,6 +94,23 @@ export default function ChatScreen() {
   // (keyboard height already covers the nav bar), so nothing doubles and nothing jumps mid-animation.
   const composerBottom = Math.max(insets.bottom, 10);
   const inputRef = useRef<TextInput>(null);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const speakingKey = useSpeakingKey();
+
+  // "Read replies aloud": speak a reply here once it has finished (voice mode speaks its own).
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    const finished = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (!finished || voiceMode || !store.settings.speakReplies) return;
+    const last = conv?.messages[conv.messages.length - 1];
+    if (last?.role === 'assistant' && last.content && !last.error && last.toolCall?.status !== 'pending') {
+      speakReply(last.content, store.settings.speechRate, { key: last.id });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  // Leaving the chat stops reading aloud.
+  useEffect(() => () => stopSpeaking(), []);
 
   if (!conv) {
     return (
@@ -170,6 +191,9 @@ export default function ChatScreen() {
     Alert.alert('Message', undefined, [
       { text: 'Copy', onPress: () => Clipboard.setStringAsync(shown) },
       ...(m.role === 'user' ? [{ text: 'Edit & resend', onPress: () => setInput(shown) }] : []),
+      ...(m.role === 'assistant' && m.content
+        ? [{ text: 'Read aloud', onPress: () => speakReply(m.content, store.settings.speechRate, { key: m.id }) }]
+        : []),
       { text: 'Cancel', style: 'cancel' as const },
     ]);
   };
@@ -197,6 +221,7 @@ export default function ChatScreen() {
     const streaming = busy && item.id === lastAssistantId;
     return (
       <Pressable onLongPress={() => onMessageLongPress(item)} style={[column, styles.assistantRow]}>
+        {!!item.thinking && <ThinkingFold text={item.thinking} live={streaming && !item.content} />}
         {item.content ? <Markdown text={item.content} /> : null}
         {!!item.memorySaved?.length && (
           <Pressable
@@ -221,7 +246,7 @@ export default function ChatScreen() {
         {!!item.toolCall?.files?.length && (
           <FileCards files={item.toolCall.files} conversationId={id} />
         )}
-        {streaming && !item.content && !item.toolCall && <ActivityIndicator color={theme.inkMuted} style={{ alignSelf: 'flex-start' }} />}
+        {streaming && !item.content && !item.thinking && !item.toolCall && <ActivityIndicator color={theme.inkMuted} style={{ alignSelf: 'flex-start' }} />}
         {!!item.error && (
           <View style={[styles.error, { backgroundColor: theme.dangerSoft }]}>
             <Icon name="alert-circle" size={20} color={theme.danger} style={{ marginTop: 12 }} />
@@ -233,6 +258,11 @@ export default function ChatScreen() {
           <View style={styles.actions}>
             <MessageAction icon="copy" label="Copy" onPress={() => Clipboard.setStringAsync(item.content)} />
             <MessageAction icon="refresh-cw" label="Regenerate" onPress={() => store.regenerate(id)} />
+            {speakingKey === item.id ? (
+              <MessageAction icon="volume-x" label="Stop reading" onPress={stopSpeaking} />
+            ) : (
+              <MessageAction icon="volume-2" label="Read aloud" onPress={() => speakReply(item.content, store.settings.speechRate, { key: item.id })} />
+            )}
           </View>
         )}
       </Pressable>
@@ -282,7 +312,7 @@ export default function ChatScreen() {
                   hitSlop={{ top: 2, bottom: 10, left: 8, right: 8 }}
                   accessibilityRole="button"
                   accessibilityLabel="Choose model"
-                  accessibilityValue={{ text: model || 'None' }}
+                  accessibilityValue={{ text: model ? modelLabel(model, store.settings) : 'None' }}
                   style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                     styles.modelChip,
                     wide && { backgroundColor: theme.fill, height: 28 },
@@ -290,7 +320,7 @@ export default function ChatScreen() {
                   ]}
                 >
                   <Text numberOfLines={1} style={[TYPE.codeLabel, { color: model ? theme.inkMuted : theme.danger, flexShrink: 1 }]}>
-                    {model || 'Choose model'}
+                    {model ? modelLabel(model, store.settings) : 'Choose model'}
                   </Text>
                   <Icon name="chevron-down" size={12} color={theme.inkMuted} />
                 </Pressable>
@@ -432,6 +462,9 @@ export default function ChatScreen() {
             {!recording && (
               <IconButton name="mic" label="Record voice message" onPress={() => setRecording(true)} disabled={attaching || busy} />
             )}
+            {!recording && !input.trim() && (
+              <IconButton name="headphones" label="Voice mode" onPress={() => setVoiceMode(true)} disabled={attaching || busy} />
+            )}
             {!recording &&
               (busy ? (
                 <Pressable
@@ -465,6 +498,7 @@ export default function ChatScreen() {
           {recording && (
             <VoiceRecorder onCancel={() => setRecording(false)} onSend={sendVoice} sending={sendingVoice} />
           )}
+          {voiceMode && <VoiceMode conversationId={id} onClose={() => setVoiceMode(false)} />}
         </View>
         {wide && Platform.OS === 'web' && (
           <Text style={[styles.keysHint, { color: theme.inkFaint }]}>Enter sends · Shift+Enter makes a new line</Text>

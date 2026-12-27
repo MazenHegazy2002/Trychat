@@ -10,6 +10,7 @@ import { Text } from '../components/Text';
 import { TextPrompt } from '../components/TextPrompt';
 import { Banner, EmptyState, Icon, IconButton, Mark, PillButton, SearchField } from '../components/ui';
 import type { IconName } from '../components/ui';
+import { isNvidiaModel } from '../lib/nvidia';
 import { useStore } from '../lib/store';
 import { RADIUS, SIZE, TYPE, WIDE_BREAKPOINT, shadow, useTheme } from '../lib/theme';
 import type { ChatMessage } from '../lib/types';
@@ -91,10 +92,12 @@ function MainChatCard() {
 
 function SetupBanner() {
   const { settings } = useStore();
-  if (settings.apiKey && settings.model) return null;
+  // An NVIDIA model needs the NVIDIA key; any other model needs the main server's key.
+  const keyMissing = isNvidiaModel(settings.model) ? !settings.nvidiaApiKey : !settings.apiKey;
+  if (!keyMissing && settings.model) return null;
   return (
     <Banner title="Finish setup" icon="settings" onPress={() => router.push('/settings')} style={{ marginHorizontal: 16, marginTop: 12 }}>
-      {!settings.apiKey ? 'Add your API key' : 'Pick a model'} in Settings to start chatting.
+      {keyMissing ? (isNvidiaModel(settings.model) ? 'Add your NVIDIA API key' : 'Add your API key') : 'Pick a model'} in Settings to start chatting.
     </Banner>
   );
 }

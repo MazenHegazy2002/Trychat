@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { docStore } from './docStore';
+import { NVIDIA_DEFAULT_MODEL } from './nvidia';
 import { EMPTY_META } from './sync';
 import type { SyncMeta } from './sync';
 import type { Account, Conversation, McpServer, Memory, Plugin, Project, Settings, Skill } from './types';
@@ -47,7 +48,7 @@ const LABELS: Record<StoredCollection, string> = {
 };
 
 // Settings fields kept in the device's secure storage instead of AsyncStorage.
-const SECRET_FIELDS = ['apiKey', 'githubToken', 'bridgeToken'] as const;
+const SECRET_FIELDS = ['apiKey', 'githubToken', 'bridgeToken', 'nvidiaApiKey'] as const;
 type SecretField = (typeof SECRET_FIELDS)[number];
 const secretKey = (field: SecretField) => `trychat.${field}`;
 
@@ -62,6 +63,11 @@ export const DEFAULT_SETTINGS: Settings = {
   stream: true,
   temperature: 0.7,
   transcriptionModel: 'whisper-1',
+  nvidiaApiKey: process.env.EXPO_PUBLIC_NVIDIA_API_KEY ?? '',
+  nvidiaModel: process.env.EXPO_PUBLIC_NVIDIA_MODEL || NVIDIA_DEFAULT_MODEL,
+  nvidiaThinking: true,
+  speakReplies: false,
+  speechRate: 1,
   contextMessages: 40,
   githubToken: '',
   bridgeUrl: '',
